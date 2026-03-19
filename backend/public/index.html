@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ar Video Generation - Admin Panel</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Ar Admin Dashboard</h1>
+            <p>Monitor and manage your AR video generation jobs</p>
+        </header>
+
+        <section class="new-job-section">
+            <div class="card glass">
+                <h3>Start New Generation</h3>
+                <div class="input-group">
+                    <input type="text" id="placeName" placeholder="Enter Place Name (e.g. Sigiriya)">
+                    <button onclick="createNewJob()" id="createBtn">Generate Video</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="jobs-section">
+            <div class="section-header">
+                <h2>Recent Jobs</h2>
+                <button class="btn-text" onclick="loadJobs()">刷新 Update</button>
+            </div>
+            <div id="jobList" class="job-list">
+                <!-- Jobs will be injected here -->
+                <div class="loading">Loading internal data...</div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Modal for script editing -->
+    <div id="editModal" class="modal">
+        <div class="modal-content glass">
+            <h2>Review and Edit Script</h2>
+            <p>The AI has generated a draft script. You can refine it before rendering begins.</p>
+            <div id="scriptEditor" class="script-editor">
+                <!-- Sentences will be injected here -->
+            </div>
+            <div class="modal-actions">
+                <button class="btn-secondary" onclick="closeModal()">Cancel</button>
+                <button class="btn-primary" onclick="confirmJob()">Confirm & Start Rendering</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="admin.js"></script>
+</body>
+</html>

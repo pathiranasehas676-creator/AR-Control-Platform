@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "tripme-488520",
+  "private_key_id": "77c80173f1c11273f1b3db749a91000f744615eb",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCfn/xO2ztf8kgC\nL/+1CiuEdTwkIp/UXfG24YKW8zvyyXcSg0+zAXCvXrpYvsncr4p1999jWRR9HRw0\nSiWVS4j12oMZ4DZoyCM3666wWic69tH9iLTR2bNEySTTLVSrh9aSDwyIiiMS0osJ\nEv8Hdis62aayJGmQbQF8t4MOBrjNfXrvg+L2q/mM/6kxLgpFMIMfd7C1JieSi2rx\nov86wC48DBHmdy8JEQNO3PTK4fR49MrHP3acVHxNU0hZHRgayAsNnS9azLL8T63z\n1wRpJUp1Ye9UpXYflblm2NyplzPC0wh00e4hnbfdCFY+yaRW04t2ScQplmImY5fm\nWpBLzdbzAgMBAAECggEANmKy+0cUtr78q8ogzFT3uLyczg8B98A+T7oL3VRoM3NS\n33rf17SA6S9UPFJcwpUIjuLyOI4sPeiCKIquvWwr8OAPVOygfRjbbv0c2rcMsLlR\nmJlQSkNrId+KbWz/cSXqBH+eHJM8GfikKGZRgABSAE4RzpY7ZVrOa+i2fTvrEQ/K\nySwnKYEIUTJZGGOnmHRyxe//v5rDSK6LZar1oawUGjfbMbBScCjs2KUp+UmusuMv\na42IDARovtc9oRDf3q9YZ+vJ8bSPlCaWw46cS/XV5PLt12xyToVUpRPrpgiN53IY\n7dyEMrnU4/7uP+uu0svqMfNKkdGzP7JY8sx4v+UQkQKBgQDSzG3nBpaYd7v3IfNa\nzx9ydBmmsuqlG7HqhrK2ftdOSWlfzJn9tmXsWZBV12dH7vQzvLu5a4/zarJH46dN\nIy2v0fwt0SM3sNU/xvKQcqw9vntQkFaFYrYKj6z6F3unixUACvxyMpbptbXgM+Nd\nhLzDvY7cXN0Ugk3JKVN3goZxuwKBgQDB2m71n+VMJUAXm3KuIUh735TGs+jn/g6p\n3GcaX8ftXqt8DJfc5rjWBp9m5NqZ3h8m5PHUZpE7YS3DOKIMUn6KnUX55X18zM/e\nLKW3+kE3m27WUl3kyq6CELryhNoShIjGKH2DXyRAZ0aDCLXi3TOUgmddvOwOw0ks\nqEKMLSbgKQKBgQCQjUksLJNmmGzYCnsDoZbx+HWCn5xSfoxhw96XUKG6eJL+86IB\nnmuESOK2StDzPgRN2jVs8Dq1dEwvCgi219HDiJ6CmLCqxuNlKbs6nLhKWu3bEC+U\npl0pHt9CXIoaGUDcV6xHbzOXrli7Fznp7lU3cSyfJjsgjj5jHKi1AlfJcwKBgHwL\n2+8fZ2pHd/DjTwowUCK8WoagP4ycnSOC3xMYcWXqq49Qu6jmlyaVzFDaZywI4CRS\nYpFJJOw7bj47Mi7yZvkqVMnpWViP8wA3z7+fyzXbJ5zLzjuGmw6tyANCkg1BdAhh\nhpeXPSpdK9jTrRhD9iq1G5H3P5Le0idacGMkzXipAoGADEeN0QHhY7MEcNLHu0VJ\npYgPfUK/5wh+HYI4J/RZgq6rkqFUB/McRweuH4VDgkOhX4RjviPGwSBJm/l+s+SD\nS2mmBQL/Qx6/AsaQ/DIfUJ44PQFb1Wjqx/nkepcKbjZuQORnCdmav0SEpkLMngFE\necQ/o7vzR+DzjTFnD/8tXEA=\n-----END PRIVATE KEY-----\n",
+  "client_email": "video-tts-account@tripme-488520.iam.gserviceaccount.com",
+  "client_id": "100088992765562367669",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/video-tts-account%40tripme-488520.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}

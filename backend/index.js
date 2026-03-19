@@ -14,6 +14,7 @@ admin.initializeApp({
 const db = admin.firestore();
 const app = express();
 app.use(express.json());
+app.use(express.static('public'));
 
 // Bull Queue for video generation
 const videoQueue = new Queue('video-generation', process.env.REDIS_URL || 'redis://127.0.0.1:6379');
@@ -94,6 +95,18 @@ app.put('/api/job/:jobId', async (req, res) => {
     res.status(200).send({ message: 'Job updated. Video rendering will resume.' });
   } catch (error) {
     console.error('API Update Error:', error);
+    res.status(500).send({ error: 'Internal server error' });
+  }
+});
+
+// 4. List all jobs (for Admin Panel)
+app.get('/api/jobs', async (req, res) => {
+  try {
+    const snapshot = await db.collection('jobs').orderBy('createdAt', 'desc').limit(20).get();
+    const jobs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    res.status(200).send(jobs);
+  } catch (error) {
+    console.error('API /jobs Error:', error);
     res.status(500).send({ error: 'Internal server error' });
   }
 });

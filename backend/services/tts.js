@@ -1,13 +1,13 @@
 const textToSpeech = require('@google-cloud/text-to-speech');
 const fs = require('fs');
 const util = require('util');
-const path = require('util');
+const path = require('path');
 
 // Initialize Google TTS client
 const ttsClient = new textToSpeech.TextToSpeechClient();
 
 const generateVoiceNarration = async (text, voiceType = 'en-US-Neural2-F') => {
-  const outputFile = `backend/uploads/voice_${Date.now()}.mp3`;
+  const outputFile = path.join(__dirname, '..', 'uploads', `voice_${Date.now()}.mp3`);
   
   const request = {
     input: { text },
