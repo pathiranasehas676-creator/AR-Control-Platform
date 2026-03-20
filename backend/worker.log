@@ -1,0 +1,10 @@
+[dotenv@17.3.1] injecting env (5) from .env -- tip: ⚙️  override existing env vars with { override: true }
+Worker started and connecting to Redis...
+Processing Job: rtiMtDbcZMZPYkSSHYte (isEditComplete: undefined)
+🔍 Starting Quality Check for Job: rtiMtDbcZMZPYkSSHYte (Sigiriya Rock)
+✅ Quality Check Complete. Score: 52.0%
+⚠️ Auto-Fix triggered for rtiMtDbcZMZPYkSSHYte (Score: 52%)
+Processing Job: rbWdHYAZ5gyuiZdnXnkv (isEditComplete: undefined)
+🔍 Starting Quality Check for Job: rbWdHYAZ5gyuiZdnXnkv (Sigiriya Rock)
+✅ Quality Check Complete. Score: 52.0%
+⚠️ Auto-Fix triggered for rbWdHYAZ5gyuiZdnXnkv (Score: 52%)

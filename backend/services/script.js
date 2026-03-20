@@ -4,25 +4,36 @@ const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY
 });
 
-// AI Script Generation with Fact-checking Prompting
-const generateScript = async (historyText, placeName) => {
+/**
+ * Generate Historical Script using AI
+ * @param {string} historyText - Verified facts
+ * @param {string} placeName - Location name
+ * @param {object} options - { mode: 'student/tourist/child', language: 'en/si/ta' }
+ */
+const generateScript = async (historyText, placeName, options = {}) => {
+  const mode = options.mode || 'tourist';
+  const language = options.language || 'en';
+
+  const modeInstructions = {
+    'tourist': 'Engaging, highlights, and fun facts for general public.',
+    'student': 'Academic, detailed, including archeological terms and precise dates.',
+    'child': 'Adventure-style storytelling, simple words, and magical tone.'
+  };
+
   const prompt = `
   You are a professional historical tour guide. 
-  Task: Create a factual and engaging video script for a 30-45 second tourism video about ${placeName}.
+  Task: Create a factual video script for ${placeName} in ${language}.
+  Target Audience: ${mode} (${modeInstructions[mode]})
+  
   Constraint: 
   - Strictly use ONLY the following historical data: "${historyText}".
-  - DO NOT invent facts (No fake data!).
-  - Divide the script into exactly 3-5 short sentences.
-  - Each sentence should describe one visual era or key fact.
+  - Language: The output MUST be in ${language === 'si' ? 'Sinhala' : language === 'ta' ? 'Tamil' : 'English'}.
+  - Divide into exactly 3-5 short sentences.
   - Output should be a JSON array of sentences.
   
   Example Output Format:
   {
-    "sentences": [
-        "Sigiriya, an ancient rock fortress in Sri Lanka, was built by King Kashyapa in the 5th century.",
-        "Known as Lion's Rock, it served as both a royal palace and a Buddhist monastery.",
-        "The site is world-famous for its colorful frescoes and the massive lion-shaped gateway."
-    ]
+    "sentences": ["Sentence 1", "Sentence 2", "Sentence 3"]
   }`;
 
   try {
@@ -36,8 +47,7 @@ const generateScript = async (historyText, placeName) => {
     return parsedResponse.sentences;
   } catch (error) {
     console.error("OpenAI Script Gen Error:", error.message);
-    // Fallback: simple text splitting if AI fails
-    return historyText.match(/[^.!?]+[.!?]+/g).slice(0, 3);
+    return [historyText.substring(0, 100)]; // Simple fallback
   }
 };
 

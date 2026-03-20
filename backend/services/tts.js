@@ -6,12 +6,17 @@ const path = require('path');
 // Initialize Google TTS client
 const ttsClient = new textToSpeech.TextToSpeechClient();
 
-const generateVoiceNarration = async (text, voiceType = 'en-US-Neural2-F') => {
-  const outputFile = path.join(__dirname, '..', 'uploads', `voice_${Date.now()}.mp3`);
-  
+const generateVoiceNarration = async (text, jobId, language = 'en') => {
+  const name = `narration_${jobId}.mp3`;
+  const outputFile = path.join(__dirname, '..', 'public', 'outputs', name);
+
+  const voiceConfig = language === 'si' 
+    ? { languageCode: 'si-LK', name: 'si-LK-Standard-A' }
+    : { languageCode: 'en-US', ssmlGender: 'NEUTRAL' };
+
   const request = {
     input: { text },
-    voice: { languageCode: 'en-US', name: voiceType },
+    voice: voiceConfig,
     audioConfig: { audioEncoding: 'MP3' },
   };
 

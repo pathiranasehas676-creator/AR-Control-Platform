@@ -8,17 +8,50 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
 <body>
+    <!-- Background Elements -->
+    <div class="ultra-bg-container">
+        <div class="mesh-gradient"></div>
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+
     <div class="container">
         <header>
-            <h1>Ar Admin Dashboard</h1>
-            <p>Monitor and manage your AR video generation jobs</p>
+            <h1>Time Machine AR</h1>
+            <p>Premium Historical Reconstruction Platform</p>
         </header>
+
+        <section class="stats-bar">
+            <div class="stat-card glass">
+                <div class="stat-value" id="stats-jobs">0</div>
+                <div class="stat-label">Packages Active</div>
+            </div>
+            <div class="stat-card glass">
+                <div class="stat-value" id="stats-quality">0%</div>
+                <div class="stat-label">Avg. Quality</div>
+            </div>
+            <div class="stat-card glass">
+                <div class="stat-value" id="stats-uptime">100%</div>
+                <div class="stat-label">AI System Uptime</div>
+            </div>
+        </section>
 
         <section class="new-job-section">
             <div class="card glass">
                 <h3>Start New Generation</h3>
                 <div class="input-group">
                     <input type="text" id="placeName" placeholder="Enter Place Name (e.g. Sigiriya)">
+                    <select id="language">
+                        <option value="en">English</option>
+                        <option value="si">සිංහල (Sinhala)</option>
+                        <option value="ta">தமிழ் (Tamil)</option>
+                    </select>
+                    <select id="mode">
+                        <option value="tourist">Tourist Mode</option>
+                        <option value="student">Student Mode</option>
+                        <option value="child">Child Mode</option>
+                    </select>
                     <button onclick="createNewJob()" id="createBtn">Generate Video</button>
                 </div>
             </div>
@@ -44,6 +77,7 @@
             <div id="scriptEditor" class="script-editor">
                 <!-- Sentences will be injected here -->
             </div>
+            <div id="validationFeedback" class="validation-feedback" style="display: none;"></div>
             <div class="modal-actions">
                 <button class="btn-secondary" onclick="closeModal()">Cancel</button>
                 <button class="btn-primary" onclick="confirmJob()">Confirm & Start Rendering</button>
