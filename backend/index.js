@@ -1,8 +1,10 @@
 require('dotenv').config();
 const express = require('express');
 const admin = require('firebase-admin');
-const Queue = require('bull');
-const path = require('path');
+const { generateFullARContent } = require('./services/ai-content-gen');
+const { generateVoiceNarration } = require('./services/tts');
+const axios = require('axios');
+const fs = require('fs');
 
 // Initialize Firebase
 const serviceAccount = require('./firebase-adminsdk.json');
@@ -12,53 +14,140 @@ admin.initializeApp({
 });
 
 const db = admin.firestore();
+const bucket = admin.storage().bucket();
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Bull Queue for video generation
-const videoQueue = new Queue('video-generation', process.env.REDIS_URL || 'redis://127.0.0.1:6379');
-
 // API ENDPOINTS
 
-// 1. Initiate video generation job
-app.post('/api/generate-video', async (req, res) => {
+/**
+ * 7. Generate Full AR Experience (Master Prompt Integration)
+ * Orchestrates: Script Gen → Timings → DALL-E (Image) → TTS (Voice) → Firestore
+ */
+app.post('/api/generate-full-ar', async (req, res) => {
   try {
-    const { placeName, lat, lng, language, mode } = req.body;
+    const { placeName, mode, lat, lng } = req.body;
     
     if (!placeName) return res.status(400).send({ error: 'Place name is required' });
 
+    console.log(`🚀 Starting Full AR Generation for: ${placeName} (${mode || 'Tourist'})`);
+
+    // STEP 0: Initial DB entry for Polling (Processing state)
     const jobData = {
-      placeName,
-      status: 'pending',
-      progress: 0,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      language: language || 'en',
-      mode: mode || 'tourist'
+      placeName: placeName,
+      status: 'processing',
+      progress: 10,
+      meta: {
+        mode: mode || 'Tourist',
+        createdAt: admin.firestore.FieldValue.serverTimestamp()
+      }
     };
-    if (lat !== undefined) jobData.lat = lat;
-    if (lng !== undefined) jobData.lng = lng;
+    const docRef = await db.collection('jobs').add(jobData);
+    const jobId = docRef.id;
 
-    // Initial database entry for tracking job
-    const jobRef = await db.collection('jobs').add(jobData);
+    // STEP 1: Generate Structured Content via Master Prompt (GPT-4o)
+    const arContent = await generateFullARContent(placeName, mode || 'Tourist');
+    
+    // STEP 2: PARALLEL PROCESSING (DALL-E + TTS)
+    const [imageRes, audioRes] = await Promise.all([
+      // A. Historic Reconstruction (DALL-E 3)
+      (async () => {
+        try {
+          const { OpenAI } = require('openai');
+          const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+          const imgResponse = await openai.images.generate({
+            model: "dall-e-3",
+            prompt: arContent.visualPrompt,
+            n: 1,
+            size: "1024x1024"
+          });
+          const imgUrl = imgResponse.data[0].url;
+          // Upload to CDN
+          const reconName = `recon_${jobId}.jpg`;
+          const reconPath = path.join(__dirname, 'uploads', reconName);
+          const response = await axios({ url: imgUrl, responseType: 'stream' });
+          await new Promise((resolve, reject) => {
+            response.data.pipe(fs.createWriteStream(reconPath)).on('finish', resolve).on('error', reject);
+          });
+          const [file] = await bucket.upload(reconPath, { destination: `ar_assets/${reconName}`, public: true });
+          return file.publicUrl();
+        } catch (e) {
+          console.error("DALL-E Asset error:", e.message);
+          return null;
+        }
+      })(),
 
-    const jobId = jobRef.id;
+      // B. Voice Narration (Google TTS)
+      (async () => {
+        try {
+          const voicePath = await generateVoiceNarration(arContent.audioScript, jobId, 'en');
+          if (!voicePath) return null;
+          // Upload to CDN
+          const voiceName = path.basename(voicePath);
+          const [file] = await bucket.upload(voicePath, { destination: `ar_assets/${voiceName}`, public: true });
+          return file.publicUrl();
+        } catch (e) {
+          console.error("TTS Asset error:", e.message);
+          return null;
+        }
+      })()
+    ]);
 
-    // Add job to Bull queue
-    await videoQueue.add({
-      jobId,
-      placeName,
-      lat,
-      lng,
-      language: jobData.language,
-      mode: jobData.mode
+    // STEP 3: Finalize DB entry (Completed state)
+    const finalData = {
+      ...jobData,
+      placeName: arContent.placeName || placeName,
+      location: {
+        lat: lat || arContent.location.lat || 0,
+        lng: lng || arContent.location.lng || 0
+      },
+      script: arContent.script,
+      assets: {
+        image: imageRes,
+        audio: audioRes,
+        hologramModel: `${req.protocol}://${req.get('host')}/hologram_guide.glb`
+      },
+      meta: {
+        ...arContent.meta,
+        ...jobData.meta,
+      },
+      status: 'completed',
+      progress: 100
+    };
+
+    await db.collection('jobs').doc(jobId).set(finalData);
+
+    // ANALYTICS: Track scan success
+    await db.collection('analytics').add({
+        type: 'generation_success',
+        placeName,
+        jobId,
+        duration: arContent.meta.duration,
+        timestamp: admin.firestore.FieldValue.serverTimestamp()
     });
 
-    res.status(202).send({ message: 'Video generation started', jobId });
+    res.status(200).send({ 
+      message: 'Full AR Experience Generated', 
+      jobId: jobId,
+      data: finalData
+    });
+
   } catch (error) {
-    console.error('API /generate-video Error:', error);
-    res.status(500).send({ error: 'Internal server error' });
+    console.error('API /generate-full-ar Error:', error);
+    
+    // ANALYTICS: Track failure
+    try {
+        await admin.firestore().collection('analytics').add({
+            type: 'generation_failure',
+            placeName: req.body.placeName,
+            error: error.message,
+            timestamp: admin.firestore.FieldValue.serverTimestamp()
+        });
+    } catch (ae) { console.error("Analytics failing too:", ae.message); }
+
+    res.status(500).send({ error: 'Failed to generate full AR experience.' });
   }
 });
 
@@ -75,35 +164,6 @@ app.get('/api/job/:jobId', async (req, res) => {
     res.status(200).send(jobDoc.data());
   } catch (error) {
     console.error('API /job/:jobId Error:', error);
-    res.status(500).send({ error: 'Internal server error' });
-  }
-});
-
-// 3. Update job (for manual editing of script)
-app.put('/api/job/:jobId', async (req, res) => {
-  try {
-    const { jobId } = req.params;
-    const { script, voice, images } = req.body;
-
-    const updateData = {
-      status: 'updated_by_user',
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    };
-    if (script) updateData.script = script;
-    if (voice) updateData.voice = voice;
-    if (images) updateData.images = images;
-
-    await db.collection('jobs').doc(jobId).update(updateData);
-
-    // Re-queue the job marked as "edit_ready" to proceed to rendering
-    await videoQueue.add({
-      jobId,
-      isEditComplete: true
-    });
-
-    res.status(200).send({ message: 'Job updated. Video rendering will resume.' });
-  } catch (error) {
-    console.error('API Update Error:', error);
     res.status(500).send({ error: 'Internal server error' });
   }
 });
@@ -150,43 +210,39 @@ app.get('/api/ar-content/:jobId', async (req, res) => {
     const jobData = jobDoc.data();
     const host = `${req.protocol}://${req.get('host')}`;
 
-    // Calculate approximate start times for script segments
-    let currentStartTime = 0;
-    const totalChars = (jobData.script || []).join('').length;
-    const duration = jobData.duration || 10; // Default estimate
-    
-    const timedScript = (jobData.script || []).map(text => {
-      const segment = {
-        text: text,
-        startTime: parseFloat(currentStartTime.toFixed(2))
-      };
-      // Proportionate time based on character count
-      const segmentDuration = (text.length / totalChars) * duration;
-      currentStartTime += segmentDuration;
-      return segment;
-    });
+    // Handle Timed Script (Use stored objects if available, otherwise calculate)
+    let finalScript = [];
+    if (jobData.script && jobData.script.length > 0) {
+        if (typeof jobData.script[0] === 'object' && jobData.script[0].startTime !== undefined) {
+            finalScript = jobData.script;
+        } else {
+            let currentStartTime = 0;
+            const totalChars = jobData.script.join('').length;
+            const duration = jobData.duration || 10;
+            finalScript = jobData.script.map(text => {
+                const segment = { text, startTime: parseFloat(currentStartTime.toFixed(2)) };
+                currentStartTime += (text.length / totalChars) * duration;
+                return segment;
+            });
+        }
+    }
+
+    // Unify Assets (New structure vs Legacy structure)
+    const assets = {
+        image: jobData.assets?.image || (jobData.images?.length > 0 ? `${host}/uploads/${path.basename(jobData.images[0].path)}` : null),
+        audio: jobData.assets?.audio || (jobData.voice ? `${host}/uploads/${path.basename(jobData.voice)}` : null),
+        hologramModel: jobData.assets?.hologramModel || `${host}/hologram_guide.glb`
+    };
 
     const response = {
-      placeName: jobData.placeName,
-      location: {
-        lat: jobData.lat || 0,
-        lng: jobData.lng || 0
-      },
-      assets: {
-        image: jobData.images && jobData.images.length > 0 
-          ? `${host}/uploads/${path.basename(jobData.images[0].path)}` 
-          : null,
-        audio: jobData.voice 
-          ? `${host}/uploads/${path.basename(jobData.voice)}` 
-          : null,
-        hologramModel: `${host}/hologram_guide.glb` // Placeholder for 3D model
-      },
-      script: timedScript,
-      meta: {
-        duration: duration,
-        mode: jobData.mode || 'tourist',
-        jobId: jobId
-      }
+        placeName: jobData.placeName,
+        location: jobData.location || { lat: jobData.lat || 0, lng: jobData.lng || 0 },
+        assets: assets,
+        script: finalScript,
+        meta: {
+            ...jobData.meta,
+            jobId: jobId
+        }
     };
 
     res.status(200).send(response);
