@@ -1,0 +1,9 @@
+{
+    "python.analysis.extraPaths": [
+        "C:/Users/sehas/AppData/Local/Programs/Python/Python313/Lib/site-packages"
+    ],
+    "python.autoComplete.extraPaths": [
+        "C:/Users/sehas/AppData/Local/Programs/Python/Python313/Lib/site-packages"
+    ],
+    "python.defaultInterpreterPath": "C:/Users/sehas/AppData/Local/Programs/Python/Python313/python.exe"
+}
