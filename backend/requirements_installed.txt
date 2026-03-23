@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+sqlalchemy
+passlib[bcrypt]
+PyJWT
+requests
+pydantic
+httpx
+python-multipart
+python-dotenv
+websockets
+redis
+celery[redis]
+# coqui-tts (Optional: Install manually if you need offline TTS)
