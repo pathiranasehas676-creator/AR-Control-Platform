@@ -8,9 +8,18 @@ venv/
 
 # Node
 node_modules/
+**/node_modules/
 dist/
 dist-ssr/
 *.local
+
+# Secrets & Keys
+backend/*-adminsdk.json
+backend/google-*-key.json
+*.key
+*.pem
+.env*
+!backend/static/models/.gitkeep
 
 # OS
 .DS_Store
