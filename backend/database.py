@@ -1,9 +1,6 @@
 import os
 import sys
 
-current_dir = os.path.dirname(os.path.abspath(__file__))
-if current_dir not in sys.path: sys.path.append(current_dir)
-
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union, Tuple
 
@@ -11,8 +8,7 @@ from sqlalchemy import (
     create_engine, Column, String, DateTime, JSON,
     ForeignKey, Integer, Boolean, Text, Float
 )
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, relationship
+from sqlalchemy.orm import sessionmaker, relationship, declarative_base
 
 DB_URL = os.getenv("DATABASE_URL", "sqlite:///./mastermind.db")
 
@@ -46,6 +42,13 @@ class Job(Base):
     cache_key      = Column(String, nullable=True, index=True)  # V2: cache_key
     user_id        = Column(String, ForeignKey("users.id"))
     device_id      = Column(String, nullable=True)              # V2: Unity device ID
+    # ── V4: AR Trigger System ──────────────────────────────────────────────────
+    trigger_type   = Column(String, nullable=True, default="none")  # none | gps | image
+    gps_lat        = Column(Float, nullable=True)    # GPS trigger latitude
+    gps_lon        = Column(Float, nullable=True)    # GPS trigger longitude
+    gps_radius     = Column(Float, nullable=True, default=100.0)  # metres
+    image_marker_id = Column(String, nullable=True)  # AR image tracking marker ID
+    # ───────────────────────────────────────────────────────────────────────────
     created_at     = Column(DateTime, default=datetime.utcnow)
     updated_at     = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     result         = Column(JSON, nullable=True)
@@ -84,17 +87,19 @@ class AIAsset(Base):
     def __init__(self, **kwargs: Any):
         super().__init__(**kwargs)
 
+class UserMemory(Base):
+    """V4: Persistent user-level memory for long-term RAG grounding."""
+    __tablename__ = "user_memory"
+    id         = Column(Integer, primary_key=True)
+    user_id    = Column(String, ForeignKey("users.id"), index=True)
+    place      = Column(String, index=True)
+    fact       = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    def __init__(self, **kwargs: Any):
+        super().__init__(**kwargs)
+
 class SpatialAnchor(Base):
-    """V3: Persistent AR anchors for multi-session experiences."""
-    __tablename__ = "spatial_anchors"
-    id            = Column(Integer, primary_key=True, autoincrement=True)
-    job_id        = Column(String, ForeignKey("jobs.id"), nullable=True)
-    place         = Column(String, index=True)
-    anchor_id     = Column(String, nullable=False)
-    pos_x         = Column(Float)
-    pos_y         = Column(Float)
-    pos_z         = Column(Float)
-    rot_x         = Column(Float)
     rot_y         = Column(Float)
     rot_z         = Column(Float)
     rot_w         = Column(Float)
@@ -104,12 +109,16 @@ class SpatialAnchor(Base):
         super().__init__(**kwargs)
 
 class APIKey(Base):
-    """V3: Manage system API keys dynamically."""
+    """V3: Manage system API keys dynamically with rotation support."""
     __tablename__ = "api_keys"
     id            = Column(String, primary_key=True, index=True)
     name          = Column(String, unique=True, index=True, nullable=False)
+    provider      = Column(String, index=True, nullable=False, default="openai") # e.g. openai, elevenlabs
     key_value     = Column(String, nullable=False)
+    status        = Column(String, index=True, default="active") # active, exhausted
     description   = Column(String, nullable=True)
+    last_used     = Column(DateTime, nullable=True)
+    exhausted_at  = Column(DateTime, nullable=True)
     created_at    = Column(DateTime, default=datetime.utcnow)
     updated_at    = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -340,15 +349,17 @@ def get_spatial_anchors(place: str) -> List[Dict[str, Any]]:
 
 # ─── API Key Helpers ─────────────────────────────────────────────────────────
 
-def add_api_key(name: str, value: str, description: str = "") -> str:
+def add_api_key(name: str, value: str, provider: str = "openai", description: str = "", status: str = "active") -> str:
     db = SessionLocal()
     try:
         key_id = f"key_{int(datetime.utcnow().timestamp())}"
         new_key = APIKey(
             id=key_id,
             name=name,
+            provider=provider,
             key_value=value,
-            description=description
+            description=description,
+            status=status
         )
         db.add(new_key)
         db.commit()
@@ -356,6 +367,22 @@ def add_api_key(name: str, value: str, description: str = "") -> str:
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.close()
+
+def toggle_api_key_status(key_id: str) -> str | None:
+    """Cycle through active -> inactive -> active."""
+    db = SessionLocal()
+    try:
+        key = db.query(APIKey).filter(APIKey.id == key_id).first()
+        if key:
+            if key.status == "active":
+                key.status = "inactive"
+            else:
+                key.status = "active"
+            db.commit()
+            return key.status
+        return None
     finally:
         db.close()
 
@@ -367,8 +394,12 @@ def get_all_api_keys() -> List[Dict[str, Any]]:
             {
                 "id": k.id,
                 "name": k.name,
+                "provider": k.provider,
                 "key_value": k.key_value,
+                "status": k.status,
                 "description": k.description,
+                "last_used": k.last_used.isoformat() if k.last_used else None,
+                "exhausted_at": k.exhausted_at.isoformat() if k.exhausted_at else None,
                 "created_at": k.created_at.isoformat(),
                 "updated_at": k.updated_at.isoformat()
             }
@@ -378,16 +409,20 @@ def get_all_api_keys() -> List[Dict[str, Any]]:
         raise
     finally:
         db.close()
+    return [] # Fallback for linter
 
-def update_api_key(key_id: str, name: str, value: str, description: str) -> bool:
+def update_api_key(key_id: str, name: str, value: str, provider: str, description: str, status: Optional[str] = None) -> bool:
     db = SessionLocal()
     try:
         key = db.query(APIKey).filter(APIKey.id == key_id).first()
         if key:
             key.name = name
+            key.provider = provider
             if value:
                 key.key_value = value
             key.description = description
+            if status:
+                key.status = status
             db.commit()
             return True
         return False
@@ -396,6 +431,7 @@ def update_api_key(key_id: str, name: str, value: str, description: str) -> bool
         raise
     finally:
         db.close()
+    return False # Fallback
 
 def delete_api_key(key_id: str) -> bool:
     db = SessionLocal()
@@ -411,8 +447,60 @@ def delete_api_key(key_id: str) -> bool:
         raise
     finally:
         db.close()
+    return False # Fallback
+
+def get_next_active_key(provider: str) -> Optional[Dict[str, Any]]:
+    """Retrieve the next available active key for a provider (Round Robin)."""
+    db = SessionLocal()
+    try:
+        # Sort by last_used ASC to get the least recently used active key
+        key = db.query(APIKey).filter(
+            APIKey.provider == provider,
+            APIKey.status == "active"
+        ).order_by(APIKey.last_used.asc()).first()
+        
+        if key:
+            # Note: We return the object, but session will be closed. 
+            # In FastAPI, we usually use a dependency for DB session.
+            # Here we'll return a dict or just the value for simplicity since it's a helper.
+            key.last_used = datetime.utcnow()
+            db.commit()
+            # Return a simple object or clone it to avoid detached session issues
+            return {
+                "id": key.id,
+                "key_value": key.key_value,
+                "name": key.name
+            }
+        return None
+    finally:
+        db.close()
+
+def mark_key_exhausted(key_id: str):
+    """Mark a key as exhausted due to rate limits."""
+    db = SessionLocal()
+    try:
+        key = db.query(APIKey).filter(APIKey.id == key_id).first()
+        if key:
+            key.status = "exhausted"
+            key.exhausted_at = datetime.utcnow()
+            db.commit()
+    finally:
+        db.close()
+
+def reset_provider_keys(provider: str):
+    """Reactivate all keys for a provider."""
+    db = SessionLocal()
+    try:
+        keys = db.query(APIKey).filter(APIKey.provider == provider).all()
+        for k in keys:
+            k.status = "active"
+            k.exhausted_at = None
+        db.commit()
+    finally:
+        db.close()
 
 def get_api_key_by_name(name: str) -> str | None:
+    # Legacy: for backward compat, but now uses provider-based rotation primarily
     db = SessionLocal()
     try:
         key = db.query(APIKey).filter(APIKey.name == name).first()

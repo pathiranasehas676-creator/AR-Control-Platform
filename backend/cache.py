@@ -5,6 +5,7 @@ V3: Redis Cache Layer
 - Graceful fallback if Redis not running
 """
 import os
+import sys
 import json
 from typing import Optional
 

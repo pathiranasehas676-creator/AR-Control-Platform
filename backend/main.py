@@ -6,12 +6,6 @@ import asyncio
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
-# Ensure project root is in path
-current_dir = os.path.dirname(os.path.abspath(__file__))
-parent_dir  = os.path.dirname(current_dir)
-if current_dir not in sys.path: sys.path.append(current_dir)
-if parent_dir  not in sys.path: sys.path.append(parent_dir)
-
 from fastapi import FastAPI, Form, HTTPException, Depends, BackgroundTasks, status, UploadFile, File, Request, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,20 +14,23 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from sqlalchemy.orm import Session
 import shutil
 
-# Import local modules
-from database import (
+# Ar is 1 level up from backend/main.py
+current_dir = os.path.dirname(os.path.abspath(__file__))
+
+from backend.database import (
     get_db, User, Job, add_job, get_job, update_job_result,
     update_job_status, load_db, get_latest_completed_job,
     find_cached_job, SessionLocal, AIAsset, get_best_asset,
     save_spatial_anchor, get_spatial_anchors,
     get_all_api_keys, add_api_key, update_api_key, delete_api_key,
-    get_api_key_by_name
+    get_api_key_by_name, get_next_active_key, mark_key_exhausted, reset_provider_keys, toggle_api_key_status
 )
-from orchestrator_v2 import OrchestratorV2
-from auth import authenticate_user, create_access_token, get_password_hash, get_current_user
-from tasks import run_ar_pipeline
-from services.logger import vortex_logger
-from schemas import APIKeyCreate, APIKeyResponse
+from backend.orchestrator_v2 import OrchestratorV2
+from backend.auth import authenticate_user, create_access_token, get_password_hash, get_current_user
+from backend.tasks import run_ar_pipeline
+from backend.services.logger import vortex_logger
+from backend.schemas import APIKeyCreate, APIKeyResponse
+from backend.ws_manager import manager as ws_manager
 
 app = FastAPI(title="Spatial OS — AR Experience Generator V3")
 
@@ -128,6 +125,38 @@ async def refresh_token(
 
 # ── V3: WebSocket Audio & Status Stream ───────────────────────────────────────
 
+@app.websocket("/ws/stream/live")
+async def stream_live_websocket(websocket: WebSocket):
+    """V3: High-performance direct streaming (Text -> Audio -> Model)."""
+    await websocket.accept()
+    try:
+        data = await websocket.receive_json()
+        place = data.get("place")
+        mode = data.get("mode", "tourist")
+        language = data.get("language", "english")
+        
+        if not place:
+            await websocket.send_json({"error": "Place is required"})
+            await websocket.close()
+            return
+
+        orchestrator = OrchestratorV2(place, mode, language=language)
+        
+        async for chunk in orchestrator.run_stream():
+            # Send each chunk (text or final result) to the client
+            await websocket.send_json(chunk)
+            
+        await websocket.close()
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        vortex_logger.log(f"Live Stream Error: {e}", "ERROR")
+        try:
+            await websocket.send_json({"error": str(e)})
+            await websocket.close()
+        except:
+            pass
+
 @app.websocket("/ws/ar/{job_id}")
 async def ar_websocket_endpoint(websocket: WebSocket, job_id: str):
     """V3: Real-time status + Audio chunk streaming for Unity."""
@@ -172,16 +201,42 @@ async def ar_websocket_endpoint(websocket: WebSocket, job_id: str):
         vortex_logger.log(f"WS Error: {e}", "ERROR")
         await websocket.close()
 
+
+@app.websocket("/ws/live-updates")
+async def live_updates_websocket(websocket: WebSocket):
+    """
+    Global Dashboard Live Feed. All admin dashboard clients connect here.
+    Broadcasts are triggered whenever a job is created, updated, or completed.
+    """
+    await ws_manager.connect(websocket)
+    try:
+        # Send initial ping to confirm connection
+        await ws_manager.send_personal({"type": "connected", "message": "Live feed active"}, websocket)
+        # Keep connection alive until client disconnects
+        while True:
+            await websocket.receive_text()  # wait for any client message (heartbeat/ping)
+    except WebSocketDisconnect:
+        await ws_manager.disconnect(websocket)
+    except Exception:
+        await ws_manager.disconnect(websocket)
+
+
 @app.post("/generate-live")
 async def generate_live(
     background_tasks: BackgroundTasks,
-    place:    str = Form(...),
-    mode:     str = Form("tourist"),
-    language: str = Form("english"),
-    device_id: Optional[str] = Form(None),
+    place:            str           = Form(...),
+    mode:             str           = Form("tourist"),
+    language:         str           = Form("english"),
+    device_id:        Optional[str] = Form(None),
+    # V4: AR Trigger fields
+    trigger_type:     Optional[str]   = Form("none"),
+    gps_lat:          Optional[float] = Form(None),
+    gps_lon:          Optional[float] = Form(None),
+    gps_radius:       Optional[float] = Form(100.0),
+    image_marker_id:  Optional[str]   = Form(None),
     current_user_id: str = Depends(get_current_user),
 ):
-    """V2: User-specific live AR generation with smart caching."""
+    """V4: User-specific live AR generation with trigger system + smart caching."""
     _check_rate_limit(current_user_id)
 
     # ── Smart cache: return instantly if same place/mode/language done before ──
@@ -198,16 +253,34 @@ async def generate_live(
 
     job_id = f"job_{int(datetime.utcnow().timestamp() * 1000)}"
     job_data = {
-        "id":         job_id,
-        "place":      place,
-        "mode":       mode,
-        "language":   language,
-        "status":     "pending",
-        "user_id":    current_user_id,
-        "device_id":  device_id,
-        "created_at": datetime.utcnow().isoformat(),
+        "id":              job_id,
+        "place":           place,
+        "mode":            mode,
+        "language":        language,
+        "status":          "pending",
+        "user_id":         current_user_id,
+        "device_id":       device_id,
+        "trigger_type":    trigger_type or "none",
+        "gps_lat":         gps_lat,
+        "gps_lon":         gps_lon,
+        "gps_radius":      gps_radius,
+        "image_marker_id": image_marker_id,
+        "created_at":      datetime.utcnow().isoformat(),
     }
     add_job(job_data)
+    # ── Broadcast to all dashboard clients in real-time ──
+    await ws_manager.broadcast({
+        "type": "job_created",
+        "job": {
+            "id":           job_id,
+            "place":        place,
+            "mode":         mode,
+            "language":     language,
+            "status":       "pending",
+            "trigger_type": trigger_type or "none",
+            "created_at":   job_data["created_at"]
+        }
+    })
 
     # ── V3: Execute via Celery (High Priority) ──
     run_ar_pipeline.apply_async(
@@ -301,12 +374,97 @@ async def get_latest_ar_scene():
 async def list_jobs(current_user_id: str = Depends(require_admin)):
     return load_db().get("jobs", [])
 
+@app.get("/admin/latest-job")
+async def get_latest_job():
+    """
+    Unity Auto-Fetch: Returns the most recent completed AR job.
+    Unity client polls this on startup to auto-load the latest scene.
+    No auth required so Unity client can call without headers.
+    """
+    job = get_latest_completed_job()
+    if not job:
+        raise HTTPException(404, "No completed jobs found.")
+    return job
+
+@app.get("/admin/stats/live")
+async def get_live_stats(current_user_id: str = Depends(require_admin)):
+    """Live stats for dashboard overview panel."""
+    db_data = load_db()
+    jobs = db_data.get("jobs", [])
+    total = len(jobs)
+    completed = sum(1 for j in jobs if j.get("status") == "completed")
+    processing = sum(1 for j in jobs if j.get("status") in ("pending", "processing"))
+    failed = sum(1 for j in jobs if j.get("status") == "failed")
+    keys = get_all_api_keys()
+    active_keys = sum(1 for k in keys if k.get("status") == "active")
+    return {
+        "total_jobs": total,
+        "completed": completed,
+        "processing": processing,
+        "failed": failed,
+        "active_api_keys": active_keys,
+        "total_api_keys": len(keys),
+        "ws_clients": len(ws_manager.active_connections),
+    }
+
+@app.get("/admin/active-gps-triggers")
+async def get_active_gps_triggers():
+    """
+    Unity GPS Sync: Returns all jobs that have GPS triggers configured.
+    Unity GPSController calls this on startup to get server-assigned geofences.
+    No auth required (Unity client runs unauthenticated).
+    """
+    db_data = load_db()
+    jobs = db_data.get("jobs", [])
+    gps_jobs = [
+        {
+            "id":           j.get("id"),
+            "place":        j.get("place"),
+            "mode":         j.get("mode"),
+            "trigger_type": j.get("trigger_type"),
+            "gps_lat":      j.get("gps_lat"),
+            "gps_lon":      j.get("gps_lon"),
+            "gps_radius":   j.get("gps_radius", 100),
+        }
+        for j in jobs
+        if j.get("trigger_type") == "gps"
+           and j.get("gps_lat") is not None
+           and j.get("gps_lon") is not None
+    ]
+    return gps_jobs
+
+@app.get("/admin/chart-data")
+async def get_chart_data(current_user_id: str = Depends(require_admin)):
+    """Returns time-series job data for dashboard charts (last 7 days)."""
+    from collections import defaultdict
+    db_data = load_db()
+    jobs = db_data.get("jobs", [])
+    
+    # Group by day
+    by_day: dict = defaultdict(lambda: {"completed": 0, "failed": 0, "pending": 0})
+    for j in jobs:
+        try:
+            day = j.get("created_at", "")[:10]  # YYYY-MM-DD
+            status = j.get("status", "pending")
+            by_day[day][status if status in ("completed","failed","pending","processing") else "pending"] += 1
+        except Exception:
+            continue
+    
+    # Last 7 days sorted
+    sorted_days = sorted(by_day.items())[-7:]
+    return {
+        "labels":    [d[0] for d in sorted_days],
+        "completed": [d[1]["completed"] for d in sorted_days],
+        "failed":    [d[1]["failed"]    for d in sorted_days],
+        "pending":   [d[1]["pending"]   for d in sorted_days],
+    }
+
 @app.get("/jobs")
-async def list_jobs_alias(current_user_id: str = Depends(get_current_user)):
+async def list_jobs_alias():
     return load_db().get("jobs", [])
 
 @app.get("/admin/stats")
-async def get_stats(current_user_id: str = Depends(get_current_user), db: Session = Depends(get_db)):
+async def get_stats(db: Session = Depends(get_db)):
     total_jobs   = db.query(Job).count()
     active_jobs  = db.query(Job).filter(Job.status == "processing").count()
     total_users  = db.query(User).count()
@@ -395,13 +553,16 @@ async def get_config(current_user_id: str = Depends(require_admin)):
         with open(config_path) as f:
             config = json.load(f)
     
-    # Dynamic Key Overlay: Prefer DB keys over file/env
-    db_openai = get_api_key_by_name("OpenAI")
-    db_eleven = get_api_key_by_name("ElevenLabs")
+    # Dynamic Key Rotation Overlay: Prefer DB rotated keys over file/env
+    db_openai = get_next_active_key("openai")
+    db_eleven = get_next_active_key("elevenlabs")
+    
+    openai_val = db_openai["key_value"] if db_openai else (config.get("openai_key") or os.getenv("OPENAI_API_KEY", ""))
+    eleven_val = db_eleven["key_value"] if db_eleven else (config.get("elevenlabs_key") or os.getenv("ELEVENLABS_API_KEY", ""))
     
     return {
-        "openai_key":     db_openai or config.get("openai_key") or os.getenv("OPENAI_API_KEY", ""),
-        "elevenlabs_key": db_eleven or config.get("elevenlabs_key") or os.getenv("ELEVENLABS_API_KEY", ""),
+        "openai_key":     openai_val,
+        "elevenlabs_key": eleven_val,
         "voice_id":       config.get("voice_id") or os.getenv("ELEVENLABS_VOICE_ID", ""),
         "language":       config.get("language", "english"),
         "ar_quality":     config.get("ar_quality", "high"),
@@ -432,14 +593,26 @@ async def list_api_keys(current_user_id: str = Depends(require_admin)):
 
 @app.post("/admin/api-keys")
 async def create_key(data: APIKeyCreate, current_user_id: str = Depends(require_admin)):
-    key_id = add_api_key(data.name, data.key_value, data.description)
+    key_id = add_api_key(data.name, data.key_value, data.provider, data.description)
     return {"id": key_id, "status": "success"}
 
 @app.put("/admin/api-keys/{key_id}")
 async def update_key(key_id: str, data: APIKeyCreate, current_user_id: str = Depends(require_admin)):
-    success = update_api_key(key_id, data.name, data.key_value, data.description)
+    success = update_api_key(key_id, data.name, data.key_value, data.provider, data.description, data.status)
     if not success:
         raise HTTPException(404, "Key not found")
+    return {"status": "success"}
+
+@app.post("/admin/api-keys/{key_id}/toggle")
+async def toggle_key(key_id: str, current_user_id: str = Depends(require_admin)):
+    new_status = toggle_api_key_status(key_id)
+    if not new_status:
+        raise HTTPException(404, "Key not found")
+    return {"status": "success", "new_status": new_status}
+
+@app.post("/admin/api-keys/reset/{provider}")
+async def reset_keys(provider: str, current_user_id: str = Depends(require_admin)):
+    reset_provider_keys(provider)
     return {"status": "success"}
 
 @app.delete("/admin/api-keys/{key_id}")

@@ -9,10 +9,9 @@ import os
 import sys
 import asyncio
 
-current_dir = os.path.dirname(os.path.abspath(__file__))
-if current_dir not in sys.path: sys.path.append(current_dir)
-
 from celery import Celery, Task
+from backend.database import update_job_result, update_job_status
+from backend.orchestrator_v2 import OrchestratorV2
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 celery_app = Celery("ar_tasks", broker=REDIS_URL, backend=REDIS_URL)
@@ -30,10 +29,6 @@ celery_app.conf.update(
     },
     task_default_queue="default",
 )
-
-# Moved to top-level to satisfy type checkers
-from database import update_job_result, update_job_status
-from orchestrator_v2 import OrchestratorV2
 
 @celery_app.task(
     bind=True,

@@ -1,21 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Key, Shield, Plus, Trash2, Edit3, Eye, EyeOff, 
-  Save, X, CheckCircle, AlertCircle, Loader2, Info
+  Save, X, CheckCircle, AlertCircle, Loader2, RefreshCw, 
+  Layers, ExternalLink, Copy, Check, Power, Zap, Activity
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
-
-const API_BASE = 'http://localhost:8000';
 
 const APIKeyManager = () => {
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingKey, setEditingKey] = useState(null);
-  const [formData, setFormData] = useState({ name: '', key_value: '', description: '' });
+  const [formData, setFormData] = useState({ name: '', key_value: '', provider: 'openai', description: '' });
   const [visibleKeys, setVisibleKeys] = useState({});
   const [actionLoading, setActionLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
 
   useEffect(() => {
     fetchKeys();
@@ -24,13 +24,10 @@ const APIKeyManager = () => {
   const fetchKeys = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${API_BASE}/admin/api-keys`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const response = await axios.get('/admin/api-keys');
       setKeys(response.data);
     } catch (err) {
-      console.error('Failed to fetch API keys:', err);
+      console.error('Failed to fetch API keys');
     } finally {
       setLoading(false);
     }
@@ -40,15 +37,27 @@ const APIKeyManager = () => {
     setVisibleKeys(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const handleCopy = (keyText, id) => {
+    navigator.clipboard.writeText(keyText);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
   const handleOpenAdd = () => {
     setEditingKey(null);
-    setFormData({ name: '', key_value: '', description: '' });
+    setFormData({ name: '', key_value: '', provider: 'openai', description: '' });
     setShowAddModal(true);
   };
 
   const handleOpenEdit = (key) => {
     setEditingKey(key);
-    setFormData({ name: key.name, key_value: '', description: key.description || '' });
+    setFormData({ 
+      name: key.name, 
+      key_value: '', 
+      provider: key.provider, 
+      description: key.description || '',
+      status: key.status 
+    });
     setShowAddModal(true);
   };
 
@@ -56,218 +65,313 @@ const APIKeyManager = () => {
     e.preventDefault();
     setActionLoading(true);
     try {
-      const token = localStorage.getItem('token');
       if (editingKey) {
-        await axios.put(`${API_BASE}/admin/api-keys/${editingKey.id}`, formData, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
+        await axios.put(`/admin/api-keys/${editingKey.id}`, formData);
       } else {
-        await axios.post(`${API_BASE}/admin/api-keys`, formData, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
+        await axios.post('/admin/api-keys', formData);
       }
       setShowAddModal(false);
       fetchKeys();
     } catch (err) {
-      alert('Action failed: ' + (err.response?.data?.detail || 'Unknown error'));
+      alert('Action failed: ' + (err.response?.data?.detail || err.message));
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this key?')) return;
+    if (!window.confirm('Security clearance required. Delete this key?')) return;
     try {
-      const token = localStorage.getItem('token');
-      await axios.delete(`${API_BASE}/admin/api-keys/${id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      await axios.delete(`/admin/api-keys/${id}`);
       fetchKeys();
     } catch (err) {
       alert('Delete failed');
     }
   };
 
+  const handleResetProvider = async (provider) => {
+    if (!window.confirm(`Reset all ${provider} key statuses to active? This clears exhaustion flags.`)) return;
+    setActionLoading(true);
+    try {
+      await axios.post(`/admin/api-keys/reset/${provider}`);
+      fetchKeys();
+    } catch (err) {
+      alert('Reset failed');
+    } finally {
+      setActionLoading(true); // Temporary to show loading
+      setTimeout(() => setActionLoading(false), 500);
+    }
+  };
+
+  const handleToggleStatus = async (id) => {
+    try {
+      await axios.post(`/admin/api-keys/${id}/toggle`);
+      fetchKeys();
+    } catch (err) {
+      alert('Toggle failed');
+    }
+  };
+
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'active': return 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20';
+      case 'exhausted': return 'text-rose-400 bg-rose-400/10 border-rose-400/20';
+      case 'inactive': return 'text-slate-500 bg-slate-500/10 border-slate-500/20';
+      default: return 'text-slate-400 bg-slate-400/10 border-slate-400/20';
+    }
+  };
+
   if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-64 space-y-4">
-        <Loader2 className="animate-spin text-indigo-400" size={32} />
-        <p className="text-text-secondary font-bold tracking-widest text-xs uppercase">Deciphering Key Vault...</p>
-      </div>
-    );
+     return (
+       <div className="flex flex-col items-center justify-center p-32 space-y-4 opacity-50">
+         <Loader2 className="animate-spin text-blue-500" size={40} />
+         <p className="text-[10px] uppercase tracking-[0.3em] font-bold text-slate-400">Synchronizing Vault...</p>
+       </div>
+     );
   }
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-8 max-w-6xl mx-auto"
-    >
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div className="flex items-center gap-4">
-          <div className="p-3 bg-emerald-400/10 rounded-2xl border border-emerald-400/20">
-            <Key size={28} className="text-emerald-400" />
-          </div>
-          <div>
-            <h2 className="text-3xl font-black text-white tracking-tighter">API KEY VAULT</h2>
-            <p className="text-text-secondary text-[10px] font-bold tracking-widest uppercase opacity-60">Secure Credential Management</p>
-          </div>
-        </div>
-        
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleOpenAdd}
-          className="flex items-center gap-2 bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-3 rounded-xl font-bold text-sm transition-all shadow-lg shadow-indigo-500/20"
-        >
-          <Plus size={18} />
-          ADD NEW KEY
-        </motion.button>
+    <div className="space-y-12 animate-in pb-20">
+      {/* Header Section */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 px-2">
+         <div className="space-y-2">
+            <div className="flex items-center gap-3">
+               <div className="p-2 bg-blue-500/10 rounded-lg">
+                  <Key className="text-blue-500" size={20} />
+               </div>
+               <h3 className="text-lg font-bold text-white tracking-tight">Security & Governance</h3>
+            </div>
+            <p className="text-xs text-slate-500 font-medium max-w-lg leading-relaxed">
+               Manage neural intelligence bridge tokens. Automated rotation ensures high-availability across OpenAI, Gemini, and ElevenLabs clusters.
+            </p>
+         </div>
+         <div className="flex gap-4 w-full md:w-auto">
+            <button 
+               onClick={handleOpenAdd}
+               className="btn-pro btn-pro-primary h-12 px-8 text-[11px] uppercase tracking-[0.2em] flex-1 md:flex-none"
+            >
+               <Plus size={16} className="mr-2" />
+               Register New Key
+            </button>
+         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {keys.length === 0 ? (
-          <div className="col-span-full glass-panel p-12 text-center space-y-4">
-             <Info className="mx-auto text-text-secondary" size={48} />
-             <p className="text-text-secondary font-medium">No API keys found in the vault. Add one to get started.</p>
+      {/* Quick Provider Actions */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+         {['openai', 'gemini', 'elevenlabs'].map(provider => (
+            <div key={provider} className="card-pro p-6 flex items-center justify-between group">
+               <div className="flex items-center gap-4">
+                  <div className={`p-2 rounded-lg bg-white/5 border border-white/5 group-hover:border-white/10 transition-colors`}>
+                     <Layers size={18} className="text-slate-400" />
+                  </div>
+                  <div className="flex flex-col">
+                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{provider} Quota</span>
+                     <span className="text-xs font-bold text-white capitalize">{provider === 'openai' ? 'GPT-4o / Vision' : provider === 'elevenlabs' ? 'Multi-Lingual' : 'Flash 1.5'}</span>
+                  </div>
+               </div>
+               <button 
+                  onClick={() => handleResetProvider(provider)}
+                  className="p-2.5 text-slate-500 hover:text-blue-400 bg-white/5 hover:bg-blue-500/10 rounded-lg transition-all border border-white/5 hover:border-blue-500/20"
+                  title="Reset status for all keys of this provider"
+               >
+                  <RefreshCw size={14} className={actionLoading ? 'animate-spin' : ''} />
+               </button>
+            </div>
+         ))}
+      </div>
+
+      {/* Keys Table */}
+      <div className="card-pro overflow-hidden border border-white/5">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="bg-white/5 border-b border-white/5">
+                <th className="px-8 py-5 text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Service Identity</th>
+                <th className="px-8 py-5 text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Platform</th>
+                <th className="px-8 py-5 text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Access Token</th>
+                <th className="px-8 py-5 text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Rotation Status</th>
+                <th className="px-8 py-5 text-right text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5">
+              {keys.map((key) => (
+                <tr key={key.id} className="group hover:bg-white/[0.02] transition-colors">
+                  <td className="px-8 py-6">
+                    <div className="flex flex-col gap-1">
+                      <span className="text-sm font-bold text-white tracking-tight">{key.name}</span>
+                      <span className="text-[10px] text-slate-600 font-medium truncate max-w-[180px]">
+                        {key.description || 'No operational notes'}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-8 py-6">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-white/5 px-3 py-1.5 rounded-full border border-white/5">
+                      {key.provider}
+                    </span>
+                  </td>
+                  <td className="px-8 py-6">
+                    <div className="flex items-center gap-3">
+                      <code className="text-xs font-mono text-slate-500 bg-black/40 px-3 py-1.5 rounded-md border border-white/5">
+                        {visibleKeys[key.id] ? key.key_value : "••••••••••••••••••••"}
+                      </code>
+                      <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button 
+                           onClick={() => toggleKeyVisibility(key.id)}
+                           className="p-1.5 text-slate-500 hover:text-white transition-colors"
+                        >
+                           {visibleKeys[key.id] ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                        <button 
+                           onClick={() => handleCopy(key.key_value, key.id)}
+                           className="p-1.5 text-slate-500 hover:text-blue-400 transition-colors"
+                        >
+                           {copiedId === key.id ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                        </button>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-8 py-6">
+                    <span className={`text-[9px] font-bold uppercase tracking-[0.15em] px-3 py-1 rounded-md border ${getStatusColor(key.status)}`}>
+                      {key.status}
+                    </span>
+                  </td>
+                  <td className="px-8 py-6 text-right">
+                    <div className="flex justify-end gap-2">
+                        <button 
+                           onClick={() => handleToggleStatus(key.id)} 
+                           className={`p-2.5 rounded-lg transition-all border ${key.status === 'active' ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20 hover:bg-emerald-400/20' : 'text-slate-500 bg-white/5 border-transparent hover:text-white hover:bg-white/10'}`}
+                           title={key.status === 'active' ? 'Deactivate' : 'Activate'}
+                        >
+                           <Power size={14} />
+                        </button>
+                       <button onClick={() => handleOpenEdit(key)} className="p-2.5 text-slate-500 hover:text-white bg-white/5 hover:bg-white/10 rounded-lg transition-all border border-transparent hover:border-white/10">
+                          <Edit3 size={14} />
+                       </button>
+                       <button onClick={() => handleDelete(key.id)} className="p-2.5 text-slate-500 hover:text-rose-400 bg-white/5 hover:bg-rose-500/10 rounded-lg transition-all border border-transparent hover:border-rose-500/10">
+                          <Trash2 size={14} />
+                       </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {keys.length === 0 && (
+          <div className="py-24 text-center opacity-30 select-none">
+             <Layers size={40} className="mx-auto mb-4 text-slate-500" />
+             <p className="text-[10px] font-bold uppercase tracking-[0.4em] text-slate-400">Registry Is Empty</p>
           </div>
-        ) : (
-          keys.map((key) => (
-            <motion.div 
-              key={key.id}
-              layout
-              className="glass-panel p-6 space-y-4 relative group overflow-hidden border-white/5 hover:border-white/10 transition-colors"
-            >
-              <div className="flex justify-between items-start">
-                <div className="space-y-1">
-                  <h4 className="text-white font-bold tracking-tight text-lg">{key.name}</h4>
-                  <p className="text-[10px] text-text-secondary uppercase font-bold tracking-widest leading-none">
-                    Last Updated: {new Date(key.updated_at).toLocaleDateString()}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => handleOpenEdit(key)} className="text-text-secondary hover:text-white transition-colors">
-                    <Edit3 size={16} />
-                  </button>
-                  <button onClick={() => handleDelete(key.id)} className="text-text-secondary hover:text-red-400 transition-colors">
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-[10px] text-text-secondary uppercase font-bold tracking-widest opacity-50">Secret Key</label>
-                <div className="relative">
-                  <input 
-                    type={visibleKeys[key.id] ? "text" : "password"}
-                    readOnly
-                    value={key.key_value}
-                    className="w-full bg-black/40 border border-white/5 rounded-lg px-4 py-2.5 text-xs text-indigo-300 font-mono"
-                  />
-                  {/* Note: value is masked by backend when listing, so visibleKeys here only shows the masked value. 
-                      Proper "show" functionality would need a separate endpoint or returning full value.
-                      For now, we'll keep it masked for security. */}
-                </div>
-              </div>
-
-              {key.description && (
-                <div className="pt-2">
-                  <p className="text-xs text-text-secondary italic">"{key.description}"</p>
-                </div>
-              )}
-
-              {/* Holographic accent */}
-              <div className="absolute -bottom-10 -right-10 w-32 h-32 bg-indigo-500/5 rounded-full blur-3xl pointer-events-none group-hover:bg-indigo-500/10 transition-colors" />
-            </motion.div>
-          ))
         )}
       </div>
 
+      {/* Add/Edit Modal */}
       <AnimatePresence>
         {showAddModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
             <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowAddModal(false)}
-              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+               initial={{ opacity: 0 }}
+               animate={{ opacity: 1 }}
+               exit={{ opacity: 0 }}
+               className="absolute inset-0 bg-black/80 backdrop-blur-xl" 
+               onClick={() => !actionLoading && setShowAddModal(false)}
             />
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative w-full max-w-lg glass-panel p-8 shadow-2xl border-white/10"
+               initial={{ scale: 0.95, opacity: 0, y: 20 }}
+               animate={{ scale: 1, opacity: 1, y: 0 }}
+               exit={{ scale: 0.95, opacity: 0, y: 20 }}
+               className="relative card-pro w-full max-w-lg p-12 space-y-10 border border-white/10 shadow-2xl"
             >
-              <div className="flex justify-between items-center mb-8">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-indigo-400/10 rounded-lg">
-                    <Plus className="text-indigo-400" size={20} />
+               <div className="flex justify-between items-center">
+                  <div className="space-y-1">
+                     <h3 className="text-xl font-bold text-white tracking-tight">{editingKey ? 'Update Credentials' : 'Register Service'}</h3>
+                     <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Protocol Intelligence Bridge</p>
                   </div>
-                  <h3 className="text-xl font-bold text-white tracking-tight">
-                    {editingKey ? 'EDIT SECURE KEY' : 'REGISTER NEW KEY'}
-                  </h3>
-                </div>
-                <button onClick={() => setShowAddModal(false)} className="text-text-secondary hover:text-white transition-colors">
-                  <X size={20} />
-                </button>
-              </div>
+                  {!actionLoading && (
+                    <button onClick={() => setShowAddModal(false)} className="p-2 text-slate-500 hover:text-white transition-colors">
+                       <X size={20} />
+                    </button>
+                  )}
+               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-6">
-                <div className="space-y-2">
-                  <label className="text-[11px] text-slate-400 uppercase font-semibold tracking-wider ml-1">Key Name</label>
-                  <input 
-                    required
-                    value={formData.name}
-                    onChange={(e) => setFormData({...formData, name: e.target.value})}
-                    placeholder="e.g. OpenAI Master"
-                    className="input-vortex h-12 bg-white/[0.03]"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-[11px] text-slate-400 uppercase font-semibold tracking-wider ml-1">Key Value</label>
-                  <input 
-                    required={!editingKey}
-                    value={formData.key_value}
-                    onChange={(e) => setFormData({...formData, key_value: e.target.value})}
-                    placeholder={editingKey ? "Leave blank to keep current" : "sk-..."}
-                    type="password"
-                    className="input-vortex h-12 bg-white/[0.03] font-mono"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-[11px] text-slate-400 uppercase font-semibold tracking-wider ml-1">Description</label>
-                  <textarea 
-                    value={formData.description}
-                    onChange={(e) => setFormData({...formData, description: e.target.value})}
-                    placeholder="Briefly describe what this key is used for..."
-                    className="input-vortex h-24 bg-white/[0.03] pt-3 resize-none"
-                  />
-                </div>
+               <form onSubmit={handleSubmit} className="space-y-8">
+                  <div className="space-y-2.5">
+                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] ml-1">Identity Tag</label>
+                     <input 
+                        required
+                        value={formData.name}
+                        onChange={(e) => setFormData({...formData, name: e.target.value})}
+                        className="input-pro h-14 px-6 text-sm"
+                        placeholder="e.g. Master Cluster - Node 01"
+                        disabled={actionLoading}
+                     />
+                  </div>
+                  
+                  <div className="grid grid-cols-3 gap-6">
+                     <div className="space-y-2.5">
+                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] ml-1">Platform</label>
+                        <select 
+                           value={formData.provider}
+                           onChange={(e) => setFormData({...formData, provider: e.target.value})}
+                           className="input-pro h-14 px-6 w-full text-sm appearance-none cursor-pointer"
+                           disabled={actionLoading}
+                        >
+                           <option value="openai">OpenAI</option>
+                           <option value="gemini">Gemini Pro</option>
+                           <option value="elevenlabs">ElevenLabs</option>
+                        </select>
+                     </div>
+                     <div className="space-y-2.5">
+                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] ml-1">Status</label>
+                        <select 
+                           value={formData.status || 'active'}
+                           onChange={(e) => setFormData({...formData, status: e.target.value})}
+                           className="input-pro h-14 px-6 w-full text-sm appearance-none cursor-pointer"
+                           disabled={actionLoading}
+                        >
+                           <option value="active">Active</option>
+                           <option value="inactive">Inactive</option>
+                        </select>
+                     </div>
+                     <div className="space-y-2.5">
+                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] ml-1">Token Secret</label>
+                        <input 
+                           required={!editingKey}
+                           value={formData.key_value}
+                           onChange={(e) => setFormData({...formData, key_value: e.target.value})}
+                           type="password"
+                           className="input-pro h-14 px-6 font-mono text-sm"
+                           placeholder="••••••••••••••••"
+                           disabled={actionLoading}
+                        />
+                     </div>
+                  </div>
 
-                <div className="pt-4 flex gap-4">
+                  <div className="space-y-2.5">
+                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] ml-1">Governance Notes</label>
+                     <textarea 
+                        value={formData.description}
+                        onChange={(e) => setFormData({...formData, description: e.target.value})}
+                        className="input-pro min-h-[100px] resize-none p-6 text-sm leading-relaxed"
+                        placeholder="Define operational boundaries or ownership..."
+                        disabled={actionLoading}
+                     />
+                  </div>
+
                   <button 
-                    type="button"
-                    onClick={() => setShowAddModal(false)}
-                    className="flex-1 h-12 rounded-xl font-bold text-xs tracking-widest uppercase border border-white/5 hover:bg-white/5 text-slate-400 transition-all"
+                     type="submit" 
+                     className="btn-pro btn-pro-primary w-full h-14 uppercase tracking-[0.3em] text-[11px] font-bold flex items-center justify-center gap-3 disabled:opacity-50"
+                     disabled={actionLoading}
                   >
-                    Cancel
+                     {actionLoading ? <Loader2 className="animate-spin" size={18} /> : (editingKey ? <Save size={18} /> : <Plus size={18} />)}
+                     {editingKey ? 'Commit Updates' : 'Authorize Integration'}
                   </button>
-                  <button 
-                    type="submit"
-                    disabled={actionLoading}
-                    className="flex-1 h-12 rounded-xl font-bold text-xs tracking-widest uppercase bg-indigo-500 hover:bg-indigo-600 text-white transition-all flex items-center justify-center gap-2"
-                  >
-                    {actionLoading ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
-                    {editingKey ? 'Update Key' : 'Store Key'}
-                  </button>
-                </div>
-              </form>
+               </form>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 };
 

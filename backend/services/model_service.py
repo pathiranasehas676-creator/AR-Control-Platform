@@ -7,11 +7,13 @@ import sys
 import httpx
 import asyncio
 
-current_dir = os.path.dirname(os.path.abspath(__file__))
-parent_dir  = os.path.dirname(current_dir)
-if parent_dir not in sys.path: sys.path.append(parent_dir)
+from backend.database import get_best_asset, register_asset, get_curated_model
+from backend.services.asset_optimizer import asset_optimizer
 
-STATIC_DIR    = os.path.join(parent_dir, "static", "models")
+# Ar is 1 level up from backend
+root_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+STATIC_DIR    = os.path.join(root_path, "static", "models")
 MESHY_API_KEY = os.getenv("MESHY_API_KEY", "")
 SKETCHFAB_KEY = os.getenv("SKETCHFAB_API_KEY", "")
 
@@ -33,7 +35,6 @@ async def fetch_model(place: str) -> str:
     4. Try Search (Sketchfab API)
     5. Return placeholder
     """
-    from database import get_best_asset, register_asset, get_curated_model
 
     # 1. Asset Intelligence (DB search)
     existing_asset = get_best_asset(place)
@@ -109,7 +110,10 @@ async def _generate_with_meshy(place: str) -> str | None:
                 glb_data = await client.get(model_url)
                 with open(output_path, "wb") as f:
                     f.write(glb_data.content)
-                return output_path
+                
+                # --- Optimize ---
+                opt_path = await asset_optimizer.compress_glb(output_path)
+                return opt_path
             
             if task_data.get("status") == "FAILED":
                 break
@@ -144,4 +148,6 @@ async def _fetch_from_sketchfab(place: str) -> str:
         with open(output_path, "wb") as f:
             f.write(glb_data.content)
 
-    return output_path
+        # --- Optimize ---
+        opt_path = await asset_optimizer.compress_glb(output_path)
+        return opt_path

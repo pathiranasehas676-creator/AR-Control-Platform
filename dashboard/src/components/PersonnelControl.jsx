@@ -49,30 +49,30 @@ const PersonnelControl = () => {
         <motion.div 
             initial={{ opacity: 0, x: -30 }}
             animate={{ opacity: 1, x: 0 }}
-            className="space-y-10"
+            className="space-y-10 max-w-7xl mx-auto"
         >
-            <div className="flex justify-between items-center group">
-                <div className="flex gap-4 items-center">
-                    <div className="p-4 bg-blue-500/10 rounded-2xl border border-blue-500/20 shadow-[0_0_20px_rgba(59,130,246,0.1)]">
-                        <Users className="text-blue-400 w-8 h-8" />
+            <div className="flex justify-between items-center px-4">
+                <div className="flex gap-6 items-center">
+                    <div className="w-16 h-16 bg-white/5 rounded-[24px] border border-white/10 flex items-center justify-center neon-glow-indigo">
+                        <Users className="text-white w-8 h-8" />
                     </div>
                     <div>
-                        <h2 className="text-4xl font-black text-white tracking-tighter uppercase italic">Personnel Control</h2>
-                        <p className="text-sm font-bold text-text-secondary tracking-widest uppercase opacity-60">
-                            Operator Clearance & Identity Management
+                        <h2 className="text-4xl font-black text-white tracking-tighter uppercase leading-none italic">Personnel</h2>
+                        <p className="text-[10px] text-indigo-400 font-black tracking-[0.4em] uppercase mt-2">
+                            Neural Clearance • Security Level Alpha
                         </p>
                     </div>
                 </div>
                 <div className="flex gap-4">
-                     <button className="flex items-center gap-3 px-6 py-4 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-black text-[10px] uppercase tracking-[0.2em] text-white">
-                        <UserPlus size={16} className="text-blue-400" />
-                        Add Operator
+                     <button className="glass-card px-8 py-4 flex items-center gap-4 group">
+                        <UserPlus size={18} className="text-indigo-400 group-hover:animate-pulse" />
+                        <span className="text-[10px] font-black text-white/50 tracking-widest uppercase">Register Operator</span>
                     </button>
                     <button 
                         onClick={fetchUsers}
-                        className="p-4 rounded-xl bg-white/[0.02] border border-white/5 hover:bg-white/10 transition-colors"
+                        className="w-14 h-14 flex items-center justify-center rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all"
                     >
-                        <Shield className="text-blue-400" size={20} />
+                        <Shield className="text-white/40 hover:text-indigo-400 transition-colors" size={20} />
                     </button>
                 </div>
             </div>
@@ -84,55 +84,55 @@ const PersonnelControl = () => {
                 </div>
             )}
 
-            <div className="glass-panel overflow-hidden border-white/5 shadow-2xl">
-                <table className="w-full text-left border-collapse">
+            <div className="glass-panel overflow-hidden p-8 px-4">
+                <table className="w-full text-left border-separate border-spacing-y-3">
                     <thead>
-                        <tr className="text-text-secondary text-[10px] font-black tracking-[0.3em] uppercase border-b border-white/5">
-                            <th className="px-8 py-6">Operator ID</th>
-                            <th className="px-8 py-6">Subject Identity</th>
-                            <th className="px-8 py-6">Clearance Level</th>
-                            <th className="px-8 py-6 text-right">Matrix Actions</th>
+                        <tr className="text-white/20 text-[9px] font-black tracking-[0.2em] uppercase">
+                            <th className="px-8 py-4">Entity ID</th>
+                            <th className="px-8 py-4">Subject Alias</th>
+                            <th className="px-8 py-4">Clearance Status</th>
+                            <th className="px-8 py-4 text-right">Synchronization</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/5">
+                    <tbody>
                         <AnimatePresence>
                             {users.map((user) => (
                                 <motion.tr 
                                     key={user.id}
-                                    initial={{ opacity: 0 }}
-                                    animate={{ opacity: 1 }}
-                                    exit={{ opacity: 0, x: 20 }}
-                                    className="group hover:bg-white/[0.02] transition-colors"
+                                    initial={{ opacity: 0, y: 10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, scale: 0.95 }}
+                                    className="group"
                                 >
-                                    <td className="px-8 py-8">
-                                        <span className="font-mono text-[10px] text-blue-500 bg-blue-500/5 px-2 py-1 rounded-md font-bold transition-all group-hover:bg-blue-500/10">
+                                    <td className="px-8 py-6 bg-white/[0.03] group-hover:bg-white/[0.06] transition-all rounded-l-2xl border-l border-t border-b border-white/5">
+                                        <span className="font-mono text-[10px] text-indigo-400 font-bold tracking-widest bg-indigo-500/10 px-3 py-1.5 rounded-lg border border-indigo-500/10">
                                             {user.id}
                                         </span>
                                     </td>
-                                    <td className="px-8 py-8">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-500/20 to-indigo-500/20 border border-white/10 flex items-center justify-center font-black text-xs text-white uppercase tracking-tighter shadow-inner">
+                                    <td className="px-8 py-6 bg-white/[0.03] group-hover:bg-white/[0.06] transition-all border-t border-b border-white/5">
+                                        <div className="flex items-center gap-4">
+                                            <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-indigo-500/20 to-purple-500/20 border border-white/10 flex items-center justify-center font-black text-xs text-white uppercase tracking-tighter shadow-inner group-hover:scale-110 transition-transform">
                                                 {user.username[0]}
                                             </div>
-                                            <span className="text-lg font-black text-white tracking-tighter uppercase">{user.username}</span>
+                                            <span className="text-xl font-black text-white tracking-tighter uppercase">{user.username}</span>
                                         </div>
                                     </td>
-                                    <td className="px-8 py-8">
-                                        <div className="flex items-center gap-2 text-[10px] font-black tracking-widest text-text-secondary uppercase">
-                                            <Shield size={12} className="text-green-500/60" />
+                                    <td className="px-8 py-6 bg-white/[0.03] group-hover:bg-white/[0.06] transition-all border-t border-b border-white/5">
+                                        <div className="flex items-center gap-3 text-[10px] font-black tracking-widest text-emerald-400 uppercase">
+                                            <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                                             Level-Alpha
                                         </div>
                                     </td>
-                                    <td className="px-8 py-8 text-right">
-                                        <div className="flex gap-4 justify-end">
-                                            <button className="p-3 bg-white/5 rounded-xl text-text-secondary hover:text-white hover:bg-white/10 transition-all border border-transparent hover:border-white/10 group-hover:scale-105">
-                                                <Key size={18} />
+                                    <td className="px-8 py-6 bg-white/[0.03] group-hover:bg-white/[0.06] transition-all rounded-r-2xl border-r border-t border-b border-white/5 text-right">
+                                        <div className="flex gap-4 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                                            <button className="w-10 h-10 flex items-center justify-center bg-white/5 rounded-xl text-white/40 hover:text-white hover:bg-white/10 transition-all border border-white/5">
+                                                <Key size={16} />
                                             </button>
                                             <button 
                                                 onClick={() => handleDeleteUser(user.id)}
-                                                className="p-3 bg-white/5 rounded-xl text-red-400 group-hover:bg-red-400/10 group-hover:text-red-400 transition-all border border-transparent hover:border-red-400/20 group-hover:scale-110"
+                                                className="w-10 h-10 flex items-center justify-center bg-white/5 rounded-xl text-white/40 hover:text-rose-400 hover:bg-rose-500/10 transition-all border border-white/5"
                                             >
-                                                <Trash2 size={18} />
+                                                <Trash2 size={16} />
                                             </button>
                                         </div>
                                     </td>

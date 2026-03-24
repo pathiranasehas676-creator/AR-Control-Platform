@@ -2,11 +2,17 @@
   "include": [
     "."
   ],
+  "exclude": [
+    "venv",
+    "**/__pycache__"
+  ],
   "extraPaths": [
-    "backend"
+    "."
   ],
   "pythonVersion": "3.13",
-  "reportMissingImports": false,
+  "pythonPlatform": "Windows",
+  "venvPath": ".",
+  "venv": "venv",
   "typeCheckingMode": "basic"
 }
 

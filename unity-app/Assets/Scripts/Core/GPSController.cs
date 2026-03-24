@@ -2,12 +2,13 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Networking;
+using Newtonsoft.Json;
 
 /// <summary>
-/// V2: GPS Controller — auto-triggers AR experience when user physically
-/// arrives at a Sri Lanka heritage site.
-/// 
-/// Geofence radii are in meters. Add more sites to the Sites dictionary.
+/// V4: GPS Controller — auto-triggers AR experience when user physically
+/// arrives at a Sri Lanka heritage site. Site list is synced from the
+/// server (/admin/active-triggers) on startup, with fallback to hardcoded coords.
 /// </summary>
 public class GPSController : MonoBehaviour
 {
@@ -15,10 +16,11 @@ public class GPSController : MonoBehaviour
     [SerializeField] float  checkIntervalSeconds = 5f;
     [SerializeField] string defaultMode          = "tourist";
     [SerializeField] string defaultLanguage      = "english";
+    [SerializeField] string apiBaseUrl           = "http://localhost:8000";
     [SerializeField] ARSceneController sceneController;
 
-    // (lat, lon, radius_meters)
-    private static readonly Dictionary<string, (double lat, double lon, float radius)> Sites = new()
+    // Hardcoded fallback sites (lat, lon, radius_meters)
+    private static readonly Dictionary<string, (double lat, double lon, float radius)> FallbackSites = new()
     {
         { "Sigiriya",     (7.9573,  80.7600, 100f) },
         { "Polonnaruwa",  (7.9404,  81.0006, 150f) },
@@ -28,11 +30,33 @@ public class GPSController : MonoBehaviour
         { "Dambulla",     (7.8567,  80.6492, 100f) },
     };
 
+    // Runtime sites: populated from server + fallback
+    private Dictionary<string, (double lat, double lon, float radius)> _activeSites = new();
+
     private string _lastTriggeredPlace = "";
     private bool   _gpsStarted         = false;
 
+    [System.Serializable]
+    private class TriggerJobResponse
+    {
+        public string place;
+        public string trigger_type;
+        public float  gps_lat;
+        public float  gps_lon;
+        public float  gps_radius;
+    }
+
     IEnumerator Start()
     {
+        // Step 1: Load server-assigned GPS triggers
+        yield return StartCoroutine(FetchServerTriggers());
+
+        // Step 2: Merge fallback sites
+        foreach (var site in FallbackSites)
+            if (!_activeSites.ContainsKey(site.Key))
+                _activeSites[site.Key] = site.Value;
+
+        // Step 3: Start GPS
         if (!Input.location.isEnabledByUser)
         {
             Debug.LogWarning("[GPS] Location not enabled by user.");
@@ -58,6 +82,33 @@ public class GPSController : MonoBehaviour
         StartCoroutine(CheckProximityLoop());
     }
 
+    private IEnumerator FetchServerTriggers()
+    {
+        string url = $"{apiBaseUrl}/admin/active-gps-triggers";
+        using var req = UnityWebRequest.Get(url);
+        yield return req.SendWebRequest();
+
+        if (req.result == UnityWebRequest.Result.Success)
+        {
+            var triggers = JsonConvert.DeserializeObject<List<TriggerJobResponse>>(req.downloadHandler.text);
+            if (triggers != null)
+            {
+                foreach (var t in triggers)
+                {
+                    if (t.trigger_type == "gps" && !string.IsNullOrEmpty(t.place))
+                    {
+                        _activeSites[t.place] = (t.gps_lat, t.gps_lon, t.gps_radius > 0 ? t.gps_radius : 100f);
+                        Debug.Log($"[GPS] Loaded server trigger for {t.place} at ({t.gps_lat},{t.gps_lon}) r={t.gps_radius}m");
+                    }
+                }
+            }
+        }
+        else
+        {
+            Debug.LogWarning($"[GPS] Could not fetch server triggers ({req.responseCode}). Using fallback.");
+        }
+    }
+
     IEnumerator CheckProximityLoop()
     {
         while (true)
@@ -67,7 +118,7 @@ public class GPSController : MonoBehaviour
             if (Input.location.status != LocationServiceStatus.Running) continue;
 
             var loc = Input.location.lastData;
-            foreach (var site in Sites)
+            foreach (var site in _activeSites)
             {
                 float dist = HaversineDistance(loc.latitude, loc.longitude,
                                                site.Value.lat, site.Value.lon);

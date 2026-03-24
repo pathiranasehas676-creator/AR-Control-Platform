@@ -1,14 +1,15 @@
 {
+    "python.defaultInterpreterPath": "${workspaceFolder}/venv/Scripts/python.exe",
+    "python.envFile": "${workspaceFolder}/.env",
     "python.analysis.extraPaths": [
-        "C:/Users/sehas/.gemini/antigravity/scratch/Ar/backend",
-        "C:/Users/sehas/.gemini/antigravity/scratch/Ar/venv/Lib/site-packages"
+        "."
     ],
     "python.analysis.autoImportCompletions": true,
     "python.analysis.typeCheckingMode": "basic",
-    "python.defaultInterpreterPath": "C:/Users/sehas/.gemini/antigravity/scratch/Ar/venv/Scripts/python.exe",
     "python.terminal.activateEnvInCurrentTerminal": true,
     "python.analysis.diagnosticMode": "workspace",
-    "python.analysis.useLibraryCodeForTypes": true
+    "python.analysis.useLibraryCodeForTypes": true,
+    "python.analysis.indexing": true
 }
 
 

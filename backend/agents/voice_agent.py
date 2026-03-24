@@ -1,69 +1,98 @@
 import os
 import sys
 
-# Ensure project root is in path
-current_dir = os.path.dirname(os.path.abspath(__file__))
-parent_dir = os.path.dirname(current_dir)
-if current_dir not in sys.path: sys.path.append(current_dir)
-if parent_dir not in sys.path: sys.path.append(parent_dir)
-
 import httpx
 import asyncio
 import json
 from typing import Optional
 
-# Optional imports
-try:
-    from services.logger import vortex_logger
-except (ImportError, ModuleNotFoundError):
-    from backend.services.logger import vortex_logger
+from backend.database import get_next_active_key, mark_key_exhausted
+from backend.services.logger import vortex_logger
 
 try:
-    from TTS.api import TTS
-    HAS_TTS = True
+    import rust_core
+    HAS_RUST = True
 except ImportError:
-    TTS = None
-    HAS_TTS = False
+    HAS_RUST = False
+
+# Ar is 2 levels up from backend/agents
+root_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Coqui TTS is removed as it is incompatible with Python 3.13
+TTS = None
+HAS_TTS = False
 
 class VoiceAgent:
     def __init__(self):
-        self.output_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "audio")
+        self.output_dir = os.path.join(root_path, "static", "audio")
         os.makedirs(self.output_dir, exist_ok=True)
         self.xi_api_key = os.getenv("ELEVENLABS_API_KEY")
         self.xi_voice_id = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
         
         self.tts_model = None
-        if TTS:
-            try:
-                self.tts_model = TTS(model_name="tts_models/en/ljspeech/tacotron2-DDC", progress=False)
-            except Exception: pass
 
     async def generate_premium(self, text: str, file_path: str) -> bool:
-        xi_api_key = os.getenv("ELEVENLABS_API_KEY")
-        xi_voice_id = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
-        if not xi_api_key: return False
-        async with httpx.AsyncClient() as client:
-            try:
-                url = f"https://api.elevenlabs.io/v1/text-to-speech/{xi_voice_id}"
-                headers = {"Accept": "audio/mpeg", "Content-Type": "application/json", "xi-api-key": xi_api_key}
-                data = {"text": text, "model_id": "eleven_monolingual_v1", "voice_settings": {"stability": 0.5, "similarity_boost": 0.5}}
-                response = await client.post(url, json=data, headers=headers)
-                if response.status_code == 200:
-                    with open(file_path, "wb") as f: f.write(response.content)
-                    return True
-            except Exception as e:
-                print(f"[VoiceAgent] ElevenLabs Error: {e}")
+        # Attempt rotation up to 3 times
+        for _ in range(3):
+            db_key = get_next_active_key("elevenlabs")
+            current_key = db_key["key_value"] if db_key else os.getenv("ELEVENLABS_API_KEY")
+            xi_voice_id = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
+            
+            if not current_key:
+                return False
+                
+            async with httpx.AsyncClient() as client:
+                try:
+                    url = f"https://api.elevenlabs.io/v1/text-to-speech/{xi_voice_id}"
+                    headers = {
+                        "Accept": "audio/mpeg", 
+                        "Content-Type": "application/json", 
+                        "xi-api-key": current_key
+                    }
+                    data = {
+                        "text": text, 
+                        "model_id": "eleven_monolingual_v1", 
+                        "voice_settings": {"stability": 0.5, "similarity_boost": 0.5}
+                    }
+                    response = await client.post(url, json=data, headers=headers)
+                    
+                    if response.status_code == 200:
+                        with open(file_path, "wb") as f: 
+                            f.write(response.content)
+                        return True
+                    
+                    # Handle rate limits or quota exhaustion
+                    if response.status_code == 429 or "quota" in response.text.lower():
+                        print(f"[VoiceAgent] ElevenLabs Key {db_key['name'] if db_key else 'ENV'} exhausted. Rotating...")
+                        if db_key:
+                            mark_key_exhausted(db_key["id"])
+                        continue # Try next key
+                    else:
+                        print(f"[VoiceAgent] ElevenLabs non-retryable error: {response.status_code} - {response.text}")
+                        return False
+                        
+                except Exception as e:
+                    print(f"[VoiceAgent] ElevenLabs exception: {e}")
+                    return False
         return False
 
     def _generate_visemes(self, text: str, output_path: str):
-        """Simulates high-fidelity viseme data generation for Unity lip-sync."""
+        """Generates viseme data for Unity lip-sync. Uses Rust for high performance if available."""
+        if HAS_RUST:
+            try:
+                # Use high-performance Rust implementation
+                visemes_json = rust_core.generate_visemes_rust(text)
+                with open(output_path, "w") as f:
+                    f.write(f'{{"visemes": {visemes_json}}}')
+                return
+            except Exception as e:
+                print(f"[VoiceAgent] Rust viseme generation failed: {e}")
+
+        # Fallback to Python mock logic
         words = text.split()
         visemes = []
         current_time = 0.0
-        
         for word in words:
-            # Mock viseme map: [time, viseme_index]
-            # In a real system, use Rhubarb or Azure Speech Visemes
             duration = len(word) * 0.1
             visemes.append({"time": current_time, "value": "A"}) 
             visemes.append({"time": current_time + (duration/2), "value": "O"})

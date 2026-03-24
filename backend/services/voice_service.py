@@ -8,10 +8,13 @@ import os
 import sys
 import asyncio
 import requests
+from typing import Optional, List
+import re
 
-root_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if root_path not in sys.path:
-    sys.path.append(root_path)
+from backend.database import get_next_active_key, mark_key_exhausted
+
+# Ar is 2 levels up from backend/services
+root_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # gTTS — Google Text-to-Speech (free, needs internet, Python 3.13 OK)
 try:
@@ -62,72 +65,94 @@ class VoiceService:
     def __init__(self):
         self.output_dir = os.path.join(root_path, "static", "audio")
         os.makedirs(self.output_dir, exist_ok=True)
-        self.xi_api_key = os.getenv("ELEVENLABS_API_KEY", "")
 
     async def _elevenlabs(self, text: str, file_path: str, profile: dict) -> bool:
-        if not self.xi_api_key:
-            return False
-        try:
-            url = f"https://api.elevenlabs.io/v1/text-to-speech/{profile['xi_voice_id']}"
-            headers = {
-                "Accept":       "audio/mpeg",
-                "Content-Type": "application/json",
-                "xi-api-key":   self.xi_api_key,
-            }
-            payload = {
-                "text":       text,
-                "model_id":   "eleven_monolingual_v1",
-                "voice_settings": {
-                    "stability":        profile["stability"],
-                    "similarity_boost": profile["similarity"],
-                },
-            }
-            response = await asyncio.to_thread(requests.post, url, json=payload, headers=headers)
-            if response.status_code == 200:
-                with open(file_path, "wb") as f:
-                    f.write(response.content)
-                return True
-        except Exception as e:
-            print(f"[VoiceService] ElevenLabs error: {e}")
+        # Attempt rotation up to 3 times
+        for _ in range(3):
+            db_key = get_next_active_key("elevenlabs")
+            current_key = db_key["key_value"] if db_key else os.getenv("ELEVENLABS_API_KEY")
+            
+            if not current_key:
+                return False
+                
+            try:
+                url = f"https://api.elevenlabs.io/v1/text-to-speech/{profile['xi_voice_id']}"
+                headers = {
+                    "Accept":       "audio/mpeg",
+                    "Content-Type": "application/json",
+                    "xi-api-key":   current_key,
+                }
+                payload = {
+                    "text":       text,
+                    "model_id":   "eleven_monolingual_v1",
+                    "voice_settings": {
+                        "stability":        profile["stability"],
+                        "similarity_boost": profile["similarity"],
+                    },
+                }
+                response = await asyncio.to_thread(requests.post, url, json=payload, headers=headers, timeout=20)
+                
+                if response.status_code == 200:
+                    with open(file_path, "wb") as f:
+                        f.write(response.content)
+                    return True
+                
+                # Handle rate limits or quota exhaustion
+                if response.status_code == 429 or "quota" in response.text.lower():
+                    print(f"[VoiceService] ElevenLabs Key {db_key['name'] if db_key else 'ENV'} exhausted. Rotating...")
+                    if db_key:
+                        mark_key_exhausted(db_key["id"])
+                    continue # Try next key
+                else:
+                    print(f"[VoiceService] ElevenLabs non-retryable error: {response.status_code} - {response.text}")
+                    return False
+                    
+            except Exception as e:
+                print(f"[VoiceService] ElevenLabs exception: {e}")
+                return False
         return False
 
-    async def generate(self, text: str, job_id: str, mode: str = "tourist", language: str = "english") -> str:
+    async def generate(self, text: str, job_id: str, mode: str = "tourist", language: str = "english", sentence_index: Optional[int] = None) -> str:
         profile   = VOICE_PROFILES.get(mode, VOICE_PROFILES["tourist"])
-        filename  = f"audio_{job_id}.mp3"
+        suffix = f"_{sentence_index}" if sentence_index is not None else ""
+        filename  = f"audio_{job_id}{suffix}.mp3"
         filepath  = os.path.join(self.output_dir, filename)
 
         # 1. ElevenLabs (premium)
         if await self._elevenlabs(text, filepath, profile):
-            print(f"[VoiceService] ElevenLabs ✅ ({mode}/{language})")
+            print(f"[VoiceService] ElevenLabs ✅ ({mode}/{language}) {suffix}")
             return filename
 
         # 2. gTTS (Google TTS — free, needs internet)
         if GoogleTTS is not None:
             try:
                 lang_code = LANGUAGE_GTTS_CODE.get(language, "en")
-                mp3_name  = f"audio_{job_id}.mp3"
-                mp3_path  = os.path.join(self.output_dir, mp3_name)
-                def _run_gtts():
+                mp3_path  = os.path.join(self.output_dir, filename)
+                def _run_gtts(lang_code: str, mp3_path: str, text: str) -> None:
+                    if GoogleTTS is None:
+                        raise ImportError("gTTS not installed")
                     tts = GoogleTTS(text=text, lang=lang_code, slow=False)
                     tts.save(mp3_path)
-                await asyncio.to_thread(_run_gtts)
-                print(f"[VoiceService] gTTS ✅ ({language})")
-                return mp3_name
+                await asyncio.to_thread(_run_gtts, lang_code, mp3_path, text)
+                print(f"[VoiceService] gTTS ✅ ({language}) {suffix}")
+                return filename
             except Exception as e:
                 print(f"[VoiceService] gTTS error: {e}")
 
         # 3. pyttsx3 (offline, no internet needed)
         if pyttsx3 is not None:
             try:
-                wav_name = f"audio_{job_id}.wav"
+                wav_name = f"audio_{job_id}{suffix}.wav"
                 wav_path = os.path.join(self.output_dir, wav_name)
-                def _run_pyttsx3():
+                def _run_pyttsx3(wav_path: str, text: str, speed: float) -> None:
+                    if pyttsx3 is None:
+                        raise ImportError("pyttsx3 not installed")
                     engine = pyttsx3.init()
-                    engine.setProperty("rate", int(175 * profile.get("speed", 1.0)))
+                    engine.setProperty("rate", int(175 * speed))
                     engine.save_to_file(text, wav_path)
                     engine.runAndWait()
-                await asyncio.to_thread(_run_pyttsx3)
-                print(f"[VoiceService] pyttsx3 ✅ (offline)")
+                await asyncio.to_thread(_run_pyttsx3, wav_path, text, profile.get("speed", 1.0))
+                print(f"[VoiceService] pyttsx3 ✅ (offline) {suffix}")
                 return wav_name
             except Exception as e:
                 print(f"[VoiceService] pyttsx3 error: {e}")
@@ -141,9 +166,15 @@ voice_service = VoiceService()
 
 # Standalone async function for use in orchestrator / celery tasks
 async def generate_audio(place: str, mode: str = "tourist", language: str = "english") -> str:
-    from services.text_service import generate_story
+    from backend.services.text_service import generate_story
     job_id = f"{place.lower().replace(' ', '_')}_{mode}_{language}"
     # Note: caller passes pre-generated story text; here we need a unique ID
     # Actual text is generated by text_service; this just uses place as ID seed
     text = f"Welcome to {place}."   # fallback placeholder
     return await voice_service.generate(text, job_id, mode, language)
+
+def split_into_sentences(text: str) -> List[str]:
+    """Simple regex-based sentence splitter."""
+    # Split by . ! ? followed by space or end of string
+    sentences = re.split(r'(?<=[.!?])\s+', text.strip())
+    return [s for s in sentences if s]

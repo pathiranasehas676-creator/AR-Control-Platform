@@ -10,7 +10,7 @@ if ($frontendPort) { Stop-Process -Id $frontendPort -Force -ErrorAction Silently
 
 # Start Backend
 Write-Host "Starting FastAPI Backend on Port 8000..." -ForegroundColor Green
-Start-Process -FilePath "python" -ArgumentList "main.py" -WorkingDirectory "$PSScriptRoot\backend" -WindowStyle Normal
+Start-Process -FilePath "$PSScriptRoot\venv\Scripts\python.exe" -ArgumentList "main.py" -WorkingDirectory "$PSScriptRoot\backend" -WindowStyle Normal
 
 Start-Sleep -Seconds 3
 
