@@ -4,6 +4,8 @@ import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union, Tuple
 
+from backend.utils.security import encrypt_key, decrypt_key
+
 from sqlalchemy import (
     create_engine, Column, String, DateTime, JSON,
     ForeignKey, Integer, Boolean, Text, Float
@@ -357,7 +359,7 @@ def add_api_key(name: str, value: str, provider: str = "openai", description: st
             id=key_id,
             name=name,
             provider=provider,
-            key_value=value,
+            key_value=encrypt_key(value),
             description=description,
             status=status
         )
@@ -395,7 +397,7 @@ def get_all_api_keys() -> List[Dict[str, Any]]:
                 "id": k.id,
                 "name": k.name,
                 "provider": k.provider,
-                "key_value": k.key_value,
+                "key_value": "••••••••" + (decrypt_key(k.key_value)[-4:] if k.key_value else ""),
                 "status": k.status,
                 "description": k.description,
                 "last_used": k.last_used.isoformat() if k.last_used else None,
@@ -418,8 +420,8 @@ def update_api_key(key_id: str, name: str, value: str, provider: str, descriptio
         if key:
             key.name = name
             key.provider = provider
-            if value:
-                key.key_value = value
+            if value and not value.startswith("••••"):
+                key.key_value = encrypt_key(value)
             key.description = description
             if status:
                 key.status = status
@@ -460,15 +462,11 @@ def get_next_active_key(provider: str) -> Optional[Dict[str, Any]]:
         ).order_by(APIKey.last_used.asc()).first()
         
         if key:
-            # Note: We return the object, but session will be closed. 
-            # In FastAPI, we usually use a dependency for DB session.
-            # Here we'll return a dict or just the value for simplicity since it's a helper.
             key.last_used = datetime.utcnow()
             db.commit()
-            # Return a simple object or clone it to avoid detached session issues
             return {
                 "id": key.id,
-                "key_value": key.key_value,
+                "key_value": decrypt_key(key.key_value),
                 "name": key.name
             }
         return None

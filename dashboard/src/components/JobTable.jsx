@@ -7,6 +7,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import { useWebSocket } from '../hooks/useWebSocket';
+import ModelPreview from './ModelPreview';
 
 const API_BASE = 'http://localhost:8000';
 
@@ -235,8 +236,20 @@ const JobTable = ({ refreshTrigger }) => {
 
                   {/* Artifacts */}
                   {selectedJob.result && (
-                    <div className="space-y-4">
+                    <div className="space-y-6">
                        <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-[0.2em] border-b border-white/5 pb-2">Generated Artifacts</h4>
+                       
+                       {/* 3D Visual Inspector */}
+                       {selectedJob.result.modelUrl && (
+                          <div className="space-y-3">
+                             <span className="text-[10px] font-bold text-slate-500 uppercase">3D Spatial Matrix Visualizer</span>
+                             <ModelPreview 
+                                src={selectedJob.result.modelUrl} 
+                                className="h-64 rounded-2xl border border-white/5 shadow-inner"
+                             />
+                          </div>
+                       )}
+
                        <div className="grid grid-cols-1 gap-2">
                           {selectedJob.result.audioUrl && (
                              <a 
@@ -244,7 +257,10 @@ const JobTable = ({ refreshTrigger }) => {
                                target="_blank" 
                                className="p-4 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl flex items-center justify-between transition-all group"
                              >
-                                <span className="text-xs font-bold text-slate-300">Audio Stream Asset</span>
+                                <div className="flex flex-col text-left">
+                                   <span className="text-xs font-bold text-slate-300">Audio Stream Asset</span>
+                                   <span className="text-[9px] text-slate-500 font-mono">stream-{selectedJob.id.substring(0,8)}.mp3</span>
+                                </div>
                                 <ExternalLink size={14} className="text-slate-500 group-hover:text-blue-400" />
                              </a>
                           )}
@@ -254,7 +270,10 @@ const JobTable = ({ refreshTrigger }) => {
                                target="_blank" 
                                className="p-4 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl flex items-center justify-between transition-all group"
                              >
-                                <span className="text-xs font-bold text-slate-300">Spatial Mesh (.GLB)</span>
+                                <div className="flex flex-col text-left">
+                                   <span className="text-xs font-bold text-slate-300">Spatial Mesh (.GLB)</span>
+                                   <span className="text-[9px] text-slate-500 font-mono">mesh-{selectedJob.id.substring(0,8)}.glb</span>
+                                </div>
                                 <ExternalLink size={14} className="text-slate-500 group-hover:text-blue-400" />
                              </a>
                           )}

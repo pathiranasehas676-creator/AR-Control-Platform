@@ -49,15 +49,30 @@ os.makedirs(os.path.join(STATIC_DIR, "audio"),  exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # ── V2: In-memory rate limiter (requests per user per window) ─────────────────
-_rate_store: Dict[str, float] = {}
-_RATE_WINDOW = 30  # 30 seconds between /generate-live calls per user
+_rate_store: Dict[str, list] = {}
+_RATE_WINDOW = 60  # 1 minute window
+_MAX_REQUESTS_PER_WINDOW = 5 # 5 requests per minute
+
+# Global metrics
+_total_requests_served = 0
+_start_time = time.time()
 
 def _check_rate_limit(user_id: str):
-    now  = time.time()
-    last = _rate_store.get(user_id, 0.0)
-    if now - last < _RATE_WINDOW:
-        remaining = int(_RATE_WINDOW - (now - last))
-        raise HTTPException(429, f"Rate limit: wait {remaining}s before next request.")
+    global _total_requests_served
+    _total_requests_served += 1
+    
+    now = time.time()
+    user_requests = _rate_store.get(user_id, [])
+    
+    # Filter out requests older than the window
+    user_requests = [req for req in user_requests if now - req < _RATE_WINDOW]
+    
+    if len(user_requests) >= _MAX_REQUESTS_PER_WINDOW:
+        remaining = int(_RATE_WINDOW - (now - user_requests[0]))
+        raise HTTPException(429, f"Rate limit exceeded. Please wait {remaining}s.")
+    
+    user_requests.append(now)
+    _rate_store[user_id] = user_requests
     _rate_store[user_id] = now
 
 # ── V2: Role guard ───────────────────────────────────────────────────────────
